@@ -1,0 +1,189 @@
+{
+  "pluginAlias": "UniFiNetwork",
+  "pluginType": "platform",
+  "singular": true,
+  "headerDisplay": "UniFi Network integration for Homebridge - presence detection, device monitoring, and network status.",
+  "footerDisplay": "For help, see the [GitHub repository](https://github.com/yourusername/homebridge-unifi-network).",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "title": "Platform Name",
+        "type": "string",
+        "default": "UniFi Network",
+        "required": true
+      },
+      "controller": {
+        "title": "Controller Settings",
+        "type": "object",
+        "properties": {
+          "host": {
+            "title": "Controller Host",
+            "type": "string",
+            "placeholder": "https://192.168.1.1",
+            "description": "The URL of your UniFi Controller (include https://)",
+            "required": true
+          },
+          "apiKey": {
+            "title": "API Key",
+            "type": "string",
+            "description": "API Key from UniFi Controller (Settings > System > API)",
+            "required": true
+          },
+          "site": {
+            "title": "Site Name",
+            "type": "string",
+            "default": "default",
+            "description": "The UniFi site name (usually 'default')"
+          },
+          "verifySSL": {
+            "title": "Verify SSL Certificate",
+            "type": "boolean",
+            "default": false,
+            "description": "Enable SSL certificate verification (disable for self-signed certs)"
+          }
+        }
+      },
+      "presence": {
+        "title": "Presence Detection",
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "title": "Enable Presence Detection",
+            "type": "boolean",
+            "default": true
+          },
+          "pollingInterval": {
+            "title": "Polling Interval (seconds)",
+            "type": "integer",
+            "default": 10,
+            "minimum": 5,
+            "maximum": 300,
+            "description": "How often to check for client presence"
+          },
+          "awayDelay": {
+            "title": "Away Delay (seconds)",
+            "type": "integer",
+            "default": 60,
+            "minimum": 0,
+            "maximum": 3600,
+            "description": "Time after disconnect before marking as away (helps with WiFi handoffs)"
+          },
+          "clients": {
+            "title": "Tracked Clients",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "mac": {
+                  "title": "MAC Address",
+                  "type": "string",
+                  "pattern": "^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$",
+                  "placeholder": "aa:bb:cc:dd:ee:ff"
+                },
+                "name": {
+                  "title": "Display Name",
+                  "type": "string",
+                  "placeholder": "John's iPhone"
+                }
+              }
+            }
+          },
+          "anyoneHome": {
+            "title": "Create 'Anyone Home' Sensor",
+            "type": "boolean",
+            "default": true,
+            "description": "Create a sensor that shows occupied when any tracked client is connected"
+          }
+        }
+      },
+      "devices": {
+        "title": "Device Monitoring",
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "title": "Enable Device Monitoring",
+            "type": "boolean",
+            "default": true
+          },
+          "accessPoints": {
+            "title": "Expose Access Points",
+            "type": "boolean",
+            "default": true,
+            "description": "Create accessories for UniFi Access Points"
+          },
+          "switches": {
+            "title": "Expose Switches",
+            "type": "boolean",
+            "default": false,
+            "description": "Create accessories for UniFi Switches"
+          },
+          "gateways": {
+            "title": "Expose Gateways",
+            "type": "boolean",
+            "default": true,
+            "description": "Create accessories for UniFi Gateways/UDM"
+          },
+          "locateSwitch": {
+            "title": "Add Locate Switch",
+            "type": "boolean",
+            "default": true,
+            "description": "Add a switch to each device to enable locate mode (blink LED)"
+          },
+          "restartSwitch": {
+            "title": "Add Restart Switch",
+            "type": "boolean",
+            "default": false,
+            "description": "Add a switch to restart devices (use with caution)"
+          }
+        }
+      },
+      "network": {
+        "title": "Network Status",
+        "type": "object",
+        "properties": {
+          "wanStatus": {
+            "title": "WAN Status Sensor",
+            "type": "boolean",
+            "default": true,
+            "description": "Create a contact sensor for internet connectivity"
+          },
+          "clientCount": {
+            "title": "Client Count Sensor",
+            "type": "boolean",
+            "default": false,
+            "description": "Create a sensor showing connected client count"
+          }
+        }
+      },
+      "wlan": {
+        "title": "Wireless Networks",
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "title": "Enable WLAN Control",
+            "type": "boolean",
+            "default": false,
+            "description": "Create switches to enable/disable wireless networks"
+          },
+          "networks": {
+            "title": "Networks to Control",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "placeholder": "Guest WiFi"
+            },
+            "description": "List of SSID names to expose as switches (leave empty for all)"
+          }
+        }
+      },
+      "debug": {
+        "title": "Enable Debug Logging",
+        "type": "boolean",
+        "default": false
+      }
+    }
+  },
+  "form": null,
+  "display": null
+}

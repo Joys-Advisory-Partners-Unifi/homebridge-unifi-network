@@ -1,0 +1,449 @@
+import {
+  API,
+  DynamicPlatformPlugin,
+  Logger,
+  PlatformAccessory,
+  PlatformConfig,
+  Service,
+  Characteristic,
+} from 'homebridge';
+
+import { PLATFORM_NAME, PLUGIN_NAME, UnifiNetworkPlatformConfig, DEFAULT_CONFIG } from './settings';
+import { UnifiApiAdapter } from './api/unifiApiAdapter';
+import { DeviceType } from './api/unifiTypes';
+import { PresenceSensorAccessory } from './accessories/presenceSensor';
+import { DeviceAccessory } from './accessories/deviceAccessory';
+import { WanStatusAccessory } from './accessories/wanStatusAccessory';
+import { WlanSwitchAccessory } from './accessories/wlanSwitchAccessory';
+import { AnyoneHomeSensorAccessory } from './accessories/anyoneHomeSensor';
+import { ClientCountAccessory } from './accessories/clientCountAccessory';
+
+/**
+ * UniFi Network Platform
+ * Main plugin class that manages all accessories
+ */
+export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
+  public readonly Service: typeof Service;
+  public readonly Characteristic: typeof Characteristic;
+  public api!: UnifiApiAdapter;
+
+  // Cached accessories
+  private readonly accessories: PlatformAccessory[] = [];
+
+  // Accessory handlers
+  private presenceSensors: PresenceSensorAccessory[] = [];
+  private deviceAccessories: DeviceAccessory[] = [];
+  private wlanSwitches: WlanSwitchAccessory[] = [];
+  private wanStatusAccessory?: WanStatusAccessory;
+  private anyoneHomeAccessory?: AnyoneHomeSensorAccessory;
+  private clientCountAccessory?: ClientCountAccessory;
+
+  // Configuration
+  private readonly config: UnifiNetworkPlatformConfig;
+
+  // Polling timer
+  private pollingTimer?: NodeJS.Timeout;
+
+  constructor(
+    public readonly log: Logger,
+    config: PlatformConfig,
+    public readonly homebridgeApi: API,
+  ) {
+    // Initialize HAP types
+    this.Service = this.homebridgeApi.hap.Service;
+    this.Characteristic = this.homebridgeApi.hap.Characteristic;
+
+    // Merge config with defaults
+    this.config = this.mergeConfig(config as unknown as Partial<UnifiNetworkPlatformConfig>);
+
+    this.log.debug('Finished initializing platform:', this.config.name);
+
+    // Validate configuration
+    if (!this.config.controller.host || !this.config.controller.apiKey) {
+      this.log.error('Missing required configuration: controller.host and controller.apiKey');
+      return;
+    }
+
+    // Initialize API adapter (wraps Java bridge)
+    this.api = new UnifiApiAdapter(
+      {
+        host: this.config.controller.host,
+        apiKey: this.config.controller.apiKey,
+        site: this.config.controller.site,
+      },
+      this.log,
+    );
+
+    // Register for the didFinishLaunching event
+    this.homebridgeApi.on('didFinishLaunching', () => {
+      this.log.debug('Executed didFinishLaunching callback');
+      this.discoverDevices();
+    });
+
+    // Handle shutdown
+    this.homebridgeApi.on('shutdown', () => {
+      if (this.pollingTimer) {
+        clearInterval(this.pollingTimer);
+      }
+    });
+  }
+
+  /**
+   * Merge user config with defaults
+   */
+  private mergeConfig(userConfig: Partial<UnifiNetworkPlatformConfig>): UnifiNetworkPlatformConfig {
+    return {
+      name: userConfig.name ?? DEFAULT_CONFIG.name!,
+      controller: { ...DEFAULT_CONFIG.controller!, ...userConfig.controller },
+      presence: { ...DEFAULT_CONFIG.presence!, ...userConfig.presence },
+      devices: { ...DEFAULT_CONFIG.devices!, ...userConfig.devices },
+      network: { ...DEFAULT_CONFIG.network!, ...userConfig.network },
+      wlan: { ...DEFAULT_CONFIG.wlan!, ...userConfig.wlan },
+      debug: userConfig.debug ?? DEFAULT_CONFIG.debug!,
+    };
+  }
+
+  /**
+   * Called when homebridge restores cached accessories
+   */
+  configureAccessory(accessory: PlatformAccessory): void {
+    this.log.info('Loading accessory from cache:', accessory.displayName);
+    this.accessories.push(accessory);
+  }
+
+  // Track discovered accessory UUIDs for cleanup
+  private discoveredUUIDs: Set<string> = new Set();
+
+  /**
+   * Discover and register accessories
+   */
+  async discoverDevices(): Promise<void> {
+    try {
+      this.log.info('Discovering UniFi devices...');
+
+      // Clear discovered UUIDs for this run
+      this.discoveredUUIDs.clear();
+
+      // Initialize Java bridge
+      await this.api.initialize();
+
+      // Test API connection
+      await this.api.getHealth();
+      this.log.info('Successfully connected to UniFi Controller');
+
+      // Discover presence sensors
+      if (this.config.presence.enabled && this.config.presence.clients.length > 0) {
+        await this.discoverPresenceSensors();
+      }
+
+      // Discover network devices
+      if (this.config.devices.enabled) {
+        await this.discoverNetworkDevices();
+      }
+
+      // Setup WAN status sensor
+      if (this.config.network.wanStatus) {
+        this.setupWanStatusSensor();
+      }
+
+      // Setup client count sensor
+      if (this.config.network.clientCount) {
+        this.setupClientCountSensor();
+      }
+
+      // Discover WLANs
+      if (this.config.wlan.enabled) {
+        await this.discoverWlans();
+      }
+
+      // Setup Anyone Home sensor
+      if (this.config.presence.enabled && this.config.presence.anyoneHome && this.presenceSensors.length > 0) {
+        this.setupAnyoneHomeSensor();
+      }
+
+      // Clean up orphaned accessories
+      this.cleanupOrphanedAccessories();
+
+      // Start polling
+      this.startPolling();
+
+      this.log.info('Discovery complete');
+    } catch (error) {
+      this.log.error('Failed to discover devices:', error);
+    }
+  }
+
+  /**
+   * Clean up accessories that are no longer discovered
+   */
+  private cleanupOrphanedAccessories(): void {
+    const orphaned = this.accessories.filter((a) => !this.discoveredUUIDs.has(a.UUID));
+
+    if (orphaned.length > 0) {
+      this.log.info(`Removing ${orphaned.length} orphaned accessory(s)`);
+      for (const accessory of orphaned) {
+        this.log.info('Removing orphaned accessory:', accessory.displayName);
+      }
+      this.homebridgeApi.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, orphaned);
+    }
+  }
+
+  /**
+   * Discover presence sensors
+   */
+  private async discoverPresenceSensors(): Promise<void> {
+    this.log.info(`Setting up ${this.config.presence.clients.length} presence sensor(s)`);
+
+    for (const client of this.config.presence.clients) {
+      const uuid = this.homebridgeApi.hap.uuid.generate(`presence-${client.mac}`);
+      this.discoveredUUIDs.add(uuid);
+      const existingAccessory = this.accessories.find((a) => a.UUID === uuid);
+
+      if (existingAccessory) {
+        this.log.info('Restoring presence sensor from cache:', client.name);
+        const sensor = new PresenceSensorAccessory(
+          this,
+          existingAccessory,
+          client.mac,
+          client.name,
+          this.config.presence.awayDelay,
+        );
+        this.presenceSensors.push(sensor);
+      } else {
+        this.log.info('Adding new presence sensor:', client.name);
+        const accessory = new this.homebridgeApi.platformAccessory(client.name, uuid);
+        const sensor = new PresenceSensorAccessory(
+          this,
+          accessory,
+          client.mac,
+          client.name,
+          this.config.presence.awayDelay,
+        );
+        this.presenceSensors.push(sensor);
+        this.homebridgeApi.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
+      }
+    }
+  }
+
+  /**
+   * Discover network devices
+   */
+  private async discoverNetworkDevices(): Promise<void> {
+    const devices = await this.api.getDevices();
+    this.log.info(`Found ${devices.length} network device(s)`);
+
+    for (const device of devices) {
+      // Filter by device type
+      const isAP = device.type.startsWith(DeviceType.AccessPoint);
+      const isSwitch = device.type.startsWith(DeviceType.Switch);
+      const isGateway = device.type.startsWith(DeviceType.Gateway) || device.type.startsWith(DeviceType.UDM);
+
+      const shouldAdd =
+        (isAP && this.config.devices.accessPoints) ||
+        (isSwitch && this.config.devices.switches) ||
+        (isGateway && this.config.devices.gateways);
+
+      if (!shouldAdd) {
+        continue;
+      }
+
+      const displayName = device.name || device.model;
+      const uuid = this.homebridgeApi.hap.uuid.generate(`device-${device.mac}`);
+      this.discoveredUUIDs.add(uuid);
+      const existingAccessory = this.accessories.find((a) => a.UUID === uuid);
+
+      if (existingAccessory) {
+        this.log.info('Restoring device from cache:', displayName);
+        const accessory = new DeviceAccessory(
+          this,
+          existingAccessory,
+          device,
+          this.config.devices.locateSwitch,
+          this.config.devices.restartSwitch,
+        );
+        this.deviceAccessories.push(accessory);
+      } else {
+        this.log.info('Adding new device:', displayName);
+        const accessory = new this.homebridgeApi.platformAccessory(displayName, uuid);
+        const deviceAccessory = new DeviceAccessory(
+          this,
+          accessory,
+          device,
+          this.config.devices.locateSwitch,
+          this.config.devices.restartSwitch,
+        );
+        this.deviceAccessories.push(deviceAccessory);
+        this.homebridgeApi.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
+      }
+    }
+  }
+
+  /**
+   * Setup WAN status sensor
+   */
+  private setupWanStatusSensor(): void {
+    const uuid = this.homebridgeApi.hap.uuid.generate('wan-status');
+    this.discoveredUUIDs.add(uuid);
+    const existingAccessory = this.accessories.find((a) => a.UUID === uuid);
+
+    if (existingAccessory) {
+      this.log.info('Restoring WAN status sensor from cache');
+      this.wanStatusAccessory = new WanStatusAccessory(this, existingAccessory);
+    } else {
+      this.log.info('Adding WAN status sensor');
+      const accessory = new this.homebridgeApi.platformAccessory('Internet', uuid);
+      this.wanStatusAccessory = new WanStatusAccessory(this, accessory);
+      this.homebridgeApi.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
+    }
+  }
+
+  /**
+   * Setup client count sensor
+   */
+  private setupClientCountSensor(): void {
+    const uuid = this.homebridgeApi.hap.uuid.generate('client-count');
+    this.discoveredUUIDs.add(uuid);
+    const existingAccessory = this.accessories.find((a) => a.UUID === uuid);
+
+    if (existingAccessory) {
+      this.log.info('Restoring client count sensor from cache');
+      this.clientCountAccessory = new ClientCountAccessory(this, existingAccessory);
+    } else {
+      this.log.info('Adding client count sensor');
+      const accessory = new this.homebridgeApi.platformAccessory('Connected Clients', uuid);
+      this.clientCountAccessory = new ClientCountAccessory(this, accessory);
+      this.homebridgeApi.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
+    }
+  }
+
+  /**
+   * Discover WLANs
+   */
+  private async discoverWlans(): Promise<void> {
+    const wlans = await this.api.getWlans();
+    this.log.info(`Found ${wlans.length} wireless network(s)`);
+
+    for (const wlan of wlans) {
+      // Filter by network name if specified
+      if (this.config.wlan.networks.length > 0 &&
+          !this.config.wlan.networks.includes(wlan.name)) {
+        continue;
+      }
+
+      const uuid = this.homebridgeApi.hap.uuid.generate(`wlan-${wlan._id}`);
+      this.discoveredUUIDs.add(uuid);
+      const existingAccessory = this.accessories.find((a) => a.UUID === uuid);
+
+      if (existingAccessory) {
+        this.log.info('Restoring WLAN switch from cache:', wlan.name);
+        // Update displayName in case it changed
+        existingAccessory.displayName = wlan.name;
+        const wlanSwitch = new WlanSwitchAccessory(this, existingAccessory, wlan);
+        this.wlanSwitches.push(wlanSwitch);
+      } else {
+        this.log.info('Adding WLAN switch:', wlan.name);
+        const accessory = new this.homebridgeApi.platformAccessory(wlan.name, uuid);
+        const wlanSwitch = new WlanSwitchAccessory(this, accessory, wlan);
+        this.wlanSwitches.push(wlanSwitch);
+        this.homebridgeApi.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
+      }
+    }
+  }
+
+  /**
+   * Setup Anyone Home sensor
+   */
+  private setupAnyoneHomeSensor(): void {
+    const uuid = this.homebridgeApi.hap.uuid.generate('anyone-home');
+    this.discoveredUUIDs.add(uuid);
+    const existingAccessory = this.accessories.find((a) => a.UUID === uuid);
+
+    if (existingAccessory) {
+      this.log.info('Restoring Anyone Home sensor from cache');
+      this.anyoneHomeAccessory = new AnyoneHomeSensorAccessory(this, existingAccessory);
+    } else {
+      this.log.info('Adding Anyone Home sensor');
+      const accessory = new this.homebridgeApi.platformAccessory('Anyone Home', uuid);
+      this.anyoneHomeAccessory = new AnyoneHomeSensorAccessory(this, accessory);
+      this.homebridgeApi.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
+    }
+  }
+
+  /**
+   * Start polling for updates
+   */
+  private startPolling(): void {
+    const interval = this.config.presence.pollingInterval * 1000;
+    this.log.info(`Starting polling every ${this.config.presence.pollingInterval} seconds`);
+
+    this.pollingTimer = setInterval(async () => {
+      await this.poll();
+    }, interval);
+
+    // Run initial poll
+    this.poll();
+  }
+
+  /**
+   * Poll for updates
+   */
+  private async poll(): Promise<void> {
+    try {
+      // Poll presence
+      if (this.presenceSensors.length > 0) {
+        const clients = await this.api.getActiveClients();
+        const connectedMacs = new Set(clients.map((c) => c.mac.toLowerCase()));
+
+        for (const sensor of this.presenceSensors) {
+          const connected = connectedMacs.has(sensor.getMac().toLowerCase());
+          sensor.updatePresence(connected);
+        }
+
+        // Update Anyone Home sensor
+        if (this.anyoneHomeAccessory) {
+          this.anyoneHomeAccessory.updateState(this.presenceSensors);
+        }
+      }
+
+      // Poll devices
+      if (this.deviceAccessories.length > 0) {
+        const devices = await this.api.getDevices();
+        const deviceMap = new Map(devices.map((d) => [d.mac.toLowerCase(), d]));
+
+        for (const accessory of this.deviceAccessories) {
+          const device = deviceMap.get(accessory.getMac().toLowerCase());
+          if (device) {
+            accessory.updateState(device);
+          }
+        }
+      }
+
+      // Poll WAN status
+      if (this.wanStatusAccessory) {
+        const online = await this.api.isWanOnline();
+        this.wanStatusAccessory.updateState(online);
+      }
+
+      // Poll client count
+      if (this.clientCountAccessory) {
+        const clients = await this.api.getActiveClients();
+        this.clientCountAccessory.updateCount(clients.length);
+      }
+
+      // Poll WLANs
+      if (this.wlanSwitches.length > 0) {
+        const wlans = await this.api.getWlans();
+        const wlanMap = new Map(wlans.map((w) => [w._id, w]));
+
+        for (const wlanSwitch of this.wlanSwitches) {
+          const wlan = wlanMap.get(wlanSwitch.getWlanId());
+          if (wlan) {
+            wlanSwitch.updateState(wlan);
+          }
+        }
+      }
+    } catch (error) {
+      this.log.error('Polling error:', error);
+    }
+  }
+}
