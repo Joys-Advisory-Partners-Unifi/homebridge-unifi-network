@@ -44,6 +44,16 @@ export interface WlanConfig {
   networks: string[];
 }
 
+export interface ClientBlockingConfig {
+  enabled: boolean;
+  staleClientHours: number; // Remove client switches not seen for this many hours
+}
+
+export interface ChildBridgeConfig {
+  username: string;
+  port: number;
+}
+
 export interface UnifiNetworkPlatformConfig {
   name: string;
   controller: ControllerConfig;
@@ -51,6 +61,8 @@ export interface UnifiNetworkPlatformConfig {
   devices: DevicesConfig;
   network: NetworkConfig;
   wlan: WlanConfig;
+  clientBlocking: ClientBlockingConfig;
+  _bridge?: ChildBridgeConfig; // Homebridge child bridge config
   debug: boolean;
 }
 
@@ -87,6 +99,10 @@ export const DEFAULT_CONFIG: Partial<UnifiNetworkPlatformConfig> = {
   wlan: {
     enabled: false,
     networks: [],
+  },
+  clientBlocking: {
+    enabled: false,
+    staleClientHours: 24,
   },
   debug: false,
 };

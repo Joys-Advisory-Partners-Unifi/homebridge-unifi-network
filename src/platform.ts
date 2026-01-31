@@ -17,6 +17,7 @@ import { WanStatusAccessory } from './accessories/wanStatusAccessory';
 import { WlanSwitchAccessory } from './accessories/wlanSwitchAccessory';
 import { AnyoneHomeSensorAccessory } from './accessories/anyoneHomeSensor';
 import { ClientCountAccessory } from './accessories/clientCountAccessory';
+import { ClientBlockAccessory } from './accessories/clientBlockAccessory';
 
 /**
  * UniFi Network Platform
@@ -34,6 +35,7 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
   private presenceSensors: PresenceSensorAccessory[] = [];
   private deviceAccessories: DeviceAccessory[] = [];
   private wlanSwitches: WlanSwitchAccessory[] = [];
+  private clientBlockAccessories: ClientBlockAccessory[] = [];
   private wanStatusAccessory?: WanStatusAccessory;
   private anyoneHomeAccessory?: AnyoneHomeSensorAccessory;
   private clientCountAccessory?: ClientCountAccessory;
@@ -99,6 +101,7 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
       devices: { ...DEFAULT_CONFIG.devices!, ...userConfig.devices },
       network: { ...DEFAULT_CONFIG.network!, ...userConfig.network },
       wlan: { ...DEFAULT_CONFIG.wlan!, ...userConfig.wlan },
+      clientBlocking: { ...DEFAULT_CONFIG.clientBlocking!, ...userConfig.clientBlocking },
       debug: userConfig.debug ?? DEFAULT_CONFIG.debug!,
     };
   }
@@ -159,6 +162,11 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
       // Setup Anyone Home sensor
       if (this.config.presence.enabled && this.config.presence.anyoneHome && this.presenceSensors.length > 0) {
         this.setupAnyoneHomeSensor();
+      }
+
+      // Discover clients for blocking
+      if (this.config.clientBlocking.enabled) {
+        await this.discoverClientsForBlocking();
       }
 
       // Clean up orphaned accessories
@@ -351,6 +359,34 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
   }
 
   /**
+   * Discover clients for blocking
+   */
+  private async discoverClientsForBlocking(): Promise<void> {
+    const clients = await this.api.getAllClients();
+    this.log.info(`Found ${clients.length} client(s) for blocking`);
+
+    for (const client of clients) {
+      const displayName = client.name || client.hostname || client.mac;
+      const uuid = this.homebridgeApi.hap.uuid.generate(`client-block-${client.mac}`);
+      this.discoveredUUIDs.add(uuid);
+      const existingAccessory = this.accessories.find((a) => a.UUID === uuid);
+
+      if (existingAccessory) {
+        this.log.debug('Restoring client block switch from cache:', displayName);
+        existingAccessory.displayName = `Block: ${displayName}`;
+        const clientAccessory = new ClientBlockAccessory(this, existingAccessory, client);
+        this.clientBlockAccessories.push(clientAccessory);
+      } else {
+        this.log.info('Adding client block switch:', displayName);
+        const accessory = new this.homebridgeApi.platformAccessory(`Block: ${displayName}`, uuid);
+        const clientAccessory = new ClientBlockAccessory(this, accessory, client);
+        this.clientBlockAccessories.push(clientAccessory);
+        this.homebridgeApi.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
+      }
+    }
+  }
+
+  /**
    * Setup Anyone Home sensor
    */
   private setupAnyoneHomeSensor(): void {
@@ -439,6 +475,35 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
           const wlan = wlanMap.get(wlanSwitch.getWlanId());
           if (wlan) {
             wlanSwitch.updateState(wlan);
+          }
+        }
+      }
+
+      // Poll client blocking
+      if (this.clientBlockAccessories.length > 0) {
+        const clients = await this.api.getAllClients();
+        const clientMap = new Map(clients.map((c) => [c.mac.toLowerCase(), c]));
+
+        for (const clientAccessory of this.clientBlockAccessories) {
+          const client = clientMap.get(clientAccessory.getMac().toLowerCase());
+          if (client) {
+            clientAccessory.updateState(client);
+          }
+        }
+
+        // Add new clients that weren't previously discovered
+        for (const client of clients) {
+          const existingAccessory = this.clientBlockAccessories.find(
+            (a) => a.getMac().toLowerCase() === client.mac.toLowerCase(),
+          );
+          if (!existingAccessory) {
+            const displayName = client.name || client.hostname || client.mac;
+            const uuid = this.homebridgeApi.hap.uuid.generate(`client-block-${client.mac}`);
+            this.log.info('Adding new client block switch:', displayName);
+            const accessory = new this.homebridgeApi.platformAccessory(`Block: ${displayName}`, uuid);
+            const clientAccessory = new ClientBlockAccessory(this, accessory, client);
+            this.clientBlockAccessories.push(clientAccessory);
+            this.homebridgeApi.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
           }
         }
       }

@@ -19,6 +19,7 @@ export class UnifiApiAdapter {
   // Store Java objects for control operations (e.g., setWlanEnabled needs the Java object's method)
   private wlanObjects: Map<string, WirelessNetwork> = new Map();
   private deviceObjects: Map<string, Device> = new Map();
+  private clientObjects: Map<string, Client> = new Map();
 
   constructor(config: JavaBridgeConfig, log: Logger) {
     this.bridge = new UnifiJavaBridge(config, log);
@@ -53,7 +54,54 @@ export class UnifiApiAdapter {
   async getActiveClients(): Promise<UnifiClient[]> {
     this.log.debug('Fetching active clients via Java bridge');
     const clients = this.bridge.getActiveClients();
+
+    // Update client cache
+    for (const client of clients) {
+      this.clientObjects.set(client.mac.toLowerCase(), client);
+    }
+
     return clients.map((client) => this.convertClient(client));
+  }
+
+  async getAllClients(): Promise<UnifiClient[]> {
+    this.log.debug('Fetching all clients via Java bridge');
+    const clients = this.bridge.getAllClients();
+
+    // Clear and rebuild client cache
+    this.clientObjects.clear();
+    for (const client of clients) {
+      this.clientObjects.set(client.mac.toLowerCase(), client);
+    }
+
+    return clients.map((client) => this.convertClient(client));
+  }
+
+  async blockClient(mac: string): Promise<void> {
+    this.log.info(`Blocking client: ${mac}`);
+    const client = this.clientObjects.get(mac.toLowerCase());
+    if (client) {
+      client.block();
+    } else {
+      this.log.error(`Client not found in cache: ${mac}`);
+    }
+  }
+
+  async unblockClient(mac: string): Promise<void> {
+    this.log.info(`Unblocking client: ${mac}`);
+    const client = this.clientObjects.get(mac.toLowerCase());
+    if (client) {
+      client.unblock();
+    } else {
+      this.log.error(`Client not found in cache: ${mac}`);
+    }
+  }
+
+  async setClientBlocked(mac: string, blocked: boolean): Promise<void> {
+    if (blocked) {
+      await this.blockClient(mac);
+    } else {
+      await this.unblockClient(mac);
+    }
   }
 
   // ==========================================
