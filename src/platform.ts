@@ -368,8 +368,9 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
 
     // Filter to only clients seen within the stale threshold
     const recentClients = clients.filter((client) => {
-      if (!client.last_seen) {
-        return false; // No last_seen data, skip
+      // Include clients with no last_seen (likely currently active)
+      if (!client.last_seen || client.last_seen === 0) {
+        return true;
       }
       // UniFi returns last_seen as Unix timestamp (seconds), convert to ms
       const lastSeenMs = client.last_seen * 1000;
@@ -510,14 +511,13 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
 
         // Add new clients that are recently seen and weren't previously discovered
         for (const client of clients) {
-          // Check if client is recent
-          if (!client.last_seen) {
-            continue;
-          }
-          const lastSeenMs = client.last_seen * 1000;
-          const ageMs = now - lastSeenMs;
-          if (ageMs > staleThresholdMs) {
-            continue; // Skip stale clients
+          // Check if client is recent (include clients with no last_seen as they're likely active)
+          if (client.last_seen && client.last_seen !== 0) {
+            const lastSeenMs = client.last_seen * 1000;
+            const ageMs = now - lastSeenMs;
+            if (ageMs > staleThresholdMs) {
+              continue; // Skip stale clients
+            }
           }
 
           const existingAccessory = this.clientBlockAccessories.find(
