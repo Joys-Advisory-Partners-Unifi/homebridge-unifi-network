@@ -77,9 +77,9 @@ export class UnifiApiAdapter {
   }
 
   async blockClient(mac: string): Promise<void> {
-    this.log.info(`Blocking client: ${mac}`);
     const client = this.clientObjects.get(mac.toLowerCase());
     if (client) {
+      this.log.debug(`Calling block() on client: ${mac}`);
       client.block();
     } else {
       this.log.error(`Client not found in cache: ${mac}`);
@@ -87,9 +87,9 @@ export class UnifiApiAdapter {
   }
 
   async unblockClient(mac: string): Promise<void> {
-    this.log.info(`Unblocking client: ${mac}`);
     const client = this.clientObjects.get(mac.toLowerCase());
     if (client) {
+      this.log.debug(`Calling unblock() on client: ${mac}`);
       client.unblock();
     } else {
       this.log.error(`Client not found in cache: ${mac}`);

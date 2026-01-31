@@ -15,7 +15,8 @@ export class ClientBlockAccessory {
   private service: Service;
   private isBlocked = false;
   private readonly mac: string;
-  private displayName: string;
+  private clientName: string;  // Name without "Block:" prefix for logging
+  private displayName: string; // Full display name with "Block:" prefix
   private lastSeen: number = Date.now();
 
   constructor(
@@ -24,7 +25,8 @@ export class ClientBlockAccessory {
     client: UnifiClient,
   ) {
     this.mac = client.mac;
-    this.displayName = this.getClientDisplayName(client);
+    this.clientName = client.name || client.hostname || client.mac;
+    this.displayName = `Block: ${this.clientName}`;
     this.isBlocked = client.blocked ?? false;
 
     // Set accessory information
@@ -46,20 +48,6 @@ export class ClientBlockAccessory {
   }
 
   /**
-   * Get a display name for the client
-   */
-  private getClientDisplayName(client: UnifiClient): string {
-    // Prefer name, then hostname, then MAC
-    if (client.name && client.name.length > 0) {
-      return `Block: ${client.name}`;
-    }
-    if (client.hostname && client.hostname.length > 0) {
-      return `Block: ${client.hostname}`;
-    }
-    return `Block: ${client.mac}`;
-  }
-
-  /**
    * Handle get request
    * Returns true if client is blocked
    */
@@ -73,7 +61,7 @@ export class ClientBlockAccessory {
    */
   async handleSet(value: CharacteristicValue): Promise<void> {
     const blocked = value as boolean;
-    this.platform.log.info(`${blocked ? 'Blocking' : 'Unblocking'} client: ${this.displayName}`);
+    this.platform.log.info(`${blocked ? 'Blocking' : 'Unblocking'} client: ${this.clientName}`);
 
     try {
       await this.platform.api.setClientBlocked(this.mac, blocked);
@@ -91,12 +79,13 @@ export class ClientBlockAccessory {
     const blocked = client.blocked ?? false;
     this.lastSeen = Date.now();
 
-    // Update display name if it changed
-    const newDisplayName = this.getClientDisplayName(client);
-    if (this.displayName !== newDisplayName) {
-      this.displayName = newDisplayName;
-      this.accessory.displayName = newDisplayName;
-      this.service.setCharacteristic(this.platform.Characteristic.Name, newDisplayName);
+    // Update client name if it changed
+    const newClientName = client.name || client.hostname || client.mac;
+    if (this.clientName !== newClientName) {
+      this.clientName = newClientName;
+      this.displayName = `Block: ${this.clientName}`;
+      this.accessory.displayName = this.displayName;
+      this.service.setCharacteristic(this.platform.Characteristic.Name, this.displayName);
     }
 
     // Update blocked state
