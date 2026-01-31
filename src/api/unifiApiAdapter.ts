@@ -238,6 +238,7 @@ export class UnifiApiAdapter {
       ap_mac: client.apMac || undefined,
       rssi: client.rssi,
       signal: client.signal,
+      last_seen: client.lastSeen,
     };
   }
 

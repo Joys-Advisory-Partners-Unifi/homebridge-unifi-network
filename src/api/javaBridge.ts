@@ -86,6 +86,7 @@ interface JavaClient {
   getSignalStrengthSync(): number;
   getEssidSync(): string;
   getConnectedDeviceMacSync(): string;
+  getLastSeenSync(): number;
   blockSync(): boolean;
   unblockSync(): boolean;
   kickSync(): boolean;
@@ -178,6 +179,7 @@ export interface Client {
   rssi: number;
   ssid: string;
   apMac: string;
+  lastSeen: number;
   block: () => void;
   unblock: () => void;
   kick: () => void;
@@ -509,6 +511,7 @@ export class UnifiJavaBridge {
       rssi: javaClient.getSignalStrengthSync(),
       ssid: javaClient.getEssidSync() || '',
       apMac: javaClient.getConnectedDeviceMacSync() || '',
+      lastSeen: javaClient.getLastSeenSync(),
       block: () => javaClient.blockSync(),
       unblock: () => javaClient.unblockSync(),
       kick: () => javaClient.kickSync(),
