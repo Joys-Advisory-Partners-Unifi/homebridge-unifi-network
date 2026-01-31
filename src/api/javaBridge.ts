@@ -511,7 +511,7 @@ export class UnifiJavaBridge {
       rssi: javaClient.getSignalStrengthSync(),
       ssid: javaClient.getEssidSync() || '',
       apMac: javaClient.getConnectedDeviceMacSync() || '',
-      lastSeen: javaClient.getLastSeenSync(),
+      lastSeen: Number(javaClient.getLastSeenSync()),
       block: () => javaClient.blockSync(),
       unblock: () => javaClient.unblockSync(),
       kick: () => javaClient.kickSync(),
