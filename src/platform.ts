@@ -363,9 +363,23 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
    */
   private async discoverClientsForBlocking(): Promise<void> {
     const clients = await this.api.getAllClients();
-    this.log.info(`Found ${clients.length} client(s) for blocking`);
+    const staleThresholdMs = this.config.clientBlocking.staleClientHours * 60 * 60 * 1000;
+    const now = Date.now();
 
-    for (const client of clients) {
+    // Filter to only clients seen within the stale threshold
+    const recentClients = clients.filter((client) => {
+      if (!client.last_seen) {
+        return false; // No last_seen data, skip
+      }
+      // UniFi returns last_seen as Unix timestamp (seconds), convert to ms
+      const lastSeenMs = client.last_seen * 1000;
+      const ageMs = now - lastSeenMs;
+      return ageMs <= staleThresholdMs;
+    });
+
+    this.log.info(`Found ${recentClients.length} recent client(s) for blocking (${clients.length} total, filtered by ${this.config.clientBlocking.staleClientHours}h)`);
+
+    for (const client of recentClients) {
       const displayName = client.name || client.hostname || client.mac;
       const uuid = this.homebridgeApi.hap.uuid.generate(`client-block-${client.mac}`);
       this.discoveredUUIDs.add(uuid);
@@ -480,10 +494,13 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
       }
 
       // Poll client blocking
-      if (this.clientBlockAccessories.length > 0) {
+      if (this.config.clientBlocking.enabled) {
         const clients = await this.api.getAllClients();
         const clientMap = new Map(clients.map((c) => [c.mac.toLowerCase(), c]));
+        const staleThresholdMs = this.config.clientBlocking.staleClientHours * 60 * 60 * 1000;
+        const now = Date.now();
 
+        // Update existing accessories
         for (const clientAccessory of this.clientBlockAccessories) {
           const client = clientMap.get(clientAccessory.getMac().toLowerCase());
           if (client) {
@@ -491,8 +508,18 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
           }
         }
 
-        // Add new clients that weren't previously discovered
+        // Add new clients that are recently seen and weren't previously discovered
         for (const client of clients) {
+          // Check if client is recent
+          if (!client.last_seen) {
+            continue;
+          }
+          const lastSeenMs = client.last_seen * 1000;
+          const ageMs = now - lastSeenMs;
+          if (ageMs > staleThresholdMs) {
+            continue; // Skip stale clients
+          }
+
           const existingAccessory = this.clientBlockAccessories.find(
             (a) => a.getMac().toLowerCase() === client.mac.toLowerCase(),
           );
