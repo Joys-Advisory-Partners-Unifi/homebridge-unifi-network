@@ -1,3 +1,18 @@
+/*
+ * Copyright 2026 Roger Joys
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 import {
   API,
   DynamicPlatformPlugin,
@@ -362,10 +377,20 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
    * Discover clients for blocking
    */
   private async discoverClientsForBlocking(): Promise<void> {
-    // Use active clients only - more reliable than last_seen filtering
-    const clients = await this.api.getActiveClients();
+    // Fetch both active and blocked clients
+    const activeClients = await this.api.getActiveClients();
+    const blockedClients = await this.api.getBlockedClients();
 
-    this.log.info(`Found ${clients.length} active client(s) for blocking`);
+    // Merge clients, using MAC as key to avoid duplicates
+    const clientMap = new Map(activeClients.map((c) => [c.mac.toLowerCase(), c]));
+    for (const client of blockedClients) {
+      if (!clientMap.has(client.mac.toLowerCase())) {
+        clientMap.set(client.mac.toLowerCase(), client);
+      }
+    }
+    const clients = Array.from(clientMap.values());
+
+    this.log.info(`Found ${activeClients.length} active and ${blockedClients.length} blocked client(s) for blocking`);
 
     for (const client of clients) {
       const displayName = client.name || client.hostname || client.mac;
@@ -483,8 +508,17 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
 
       // Poll client blocking
       if (this.config.clientBlocking.enabled) {
-        const clients = await this.api.getActiveClients();
-        const clientMap = new Map(clients.map((c) => [c.mac.toLowerCase(), c]));
+        // Fetch both active and blocked clients
+        const activeClients = await this.api.getActiveClients();
+        const blockedClients = await this.api.getBlockedClients();
+
+        // Merge clients, using MAC as key to avoid duplicates
+        const clientMap = new Map(activeClients.map((c) => [c.mac.toLowerCase(), c]));
+        for (const client of blockedClients) {
+          if (!clientMap.has(client.mac.toLowerCase())) {
+            clientMap.set(client.mac.toLowerCase(), client);
+          }
+        }
 
         // Update existing accessories
         for (const clientAccessory of this.clientBlockAccessories) {
@@ -495,7 +529,7 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
         }
 
         // Add new clients that weren't previously discovered
-        for (const client of clients) {
+        for (const [, client] of clientMap) {
           const existingAccessory = this.clientBlockAccessories.find(
             (a) => a.getMac().toLowerCase() === client.mac.toLowerCase(),
           );
