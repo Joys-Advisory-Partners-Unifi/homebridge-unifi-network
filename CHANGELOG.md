@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - VPN client types and adapter methods for presence detection and status monitoring
 - VPN presence sensors for tracking VPN users (identified by user name)
 - VPN client count sensor showing connected VPN clients
+- VPN clients in blocking list with "VPN:" prefix (connection status, informational only)
 - Apache 2.0 LICENSE file
 
 ### Changed
