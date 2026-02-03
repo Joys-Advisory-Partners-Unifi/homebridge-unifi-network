@@ -26,6 +26,11 @@ export interface TrackedClient {
   name: string;
 }
 
+export interface TrackedVpnUser {
+  user: string;  // VPN user name (as shown in UniFi)
+  name: string;  // Display name for HomeKit
+}
+
 export interface ControllerConfig {
   host: string;
   apiKey: string;
@@ -65,6 +70,13 @@ export interface ClientBlockingConfig {
   staleClientHours: number; // Remove client switches not seen for this many hours
 }
 
+export interface VpnConfig {
+  enabled: boolean;
+  presenceDetection: boolean;  // Track VPN users for presence
+  vpnClientCount: boolean;     // Show VPN client count sensor
+  users: TrackedVpnUser[];     // Specific users to track for presence
+}
+
 export interface ChildBridgeConfig {
   username: string;
   port: number;
@@ -78,6 +90,7 @@ export interface UnifiNetworkPlatformConfig {
   network: NetworkConfig;
   wlan: WlanConfig;
   clientBlocking: ClientBlockingConfig;
+  vpn: VpnConfig;
   _bridge?: ChildBridgeConfig; // Homebridge child bridge config
   debug: boolean;
 }
@@ -119,6 +132,12 @@ export const DEFAULT_CONFIG: Partial<UnifiNetworkPlatformConfig> = {
   clientBlocking: {
     enabled: false,
     staleClientHours: 24,
+  },
+  vpn: {
+    enabled: false,
+    presenceDetection: true,
+    vpnClientCount: false,
+    users: [],
   },
   debug: false,
 };

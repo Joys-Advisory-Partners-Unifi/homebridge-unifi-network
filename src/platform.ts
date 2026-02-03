@@ -33,6 +33,8 @@ import { WlanSwitchAccessory } from './accessories/wlanSwitchAccessory';
 import { AnyoneHomeSensorAccessory } from './accessories/anyoneHomeSensor';
 import { ClientCountAccessory } from './accessories/clientCountAccessory';
 import { ClientBlockAccessory } from './accessories/clientBlockAccessory';
+import { VpnPresenceSensorAccessory } from './accessories/vpnPresenceSensor';
+import { VpnClientCountAccessory } from './accessories/vpnClientCountAccessory';
 
 /**
  * UniFi Network Platform
@@ -54,6 +56,8 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
   private wanStatusAccessory?: WanStatusAccessory;
   private anyoneHomeAccessory?: AnyoneHomeSensorAccessory;
   private clientCountAccessory?: ClientCountAccessory;
+  private vpnPresenceSensors: VpnPresenceSensorAccessory[] = [];
+  private vpnClientCountAccessory?: VpnClientCountAccessory;
 
   // Configuration
   private readonly config: UnifiNetworkPlatformConfig;
@@ -117,6 +121,7 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
       network: { ...DEFAULT_CONFIG.network!, ...userConfig.network },
       wlan: { ...DEFAULT_CONFIG.wlan!, ...userConfig.wlan },
       clientBlocking: { ...DEFAULT_CONFIG.clientBlocking!, ...userConfig.clientBlocking },
+      vpn: { ...DEFAULT_CONFIG.vpn!, ...userConfig.vpn },
       debug: userConfig.debug ?? DEFAULT_CONFIG.debug!,
     };
   }
@@ -184,6 +189,16 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
         await this.discoverClientsForBlocking();
       }
 
+      // Discover VPN presence sensors
+      if (this.config.vpn.enabled && this.config.vpn.presenceDetection && this.config.vpn.users.length > 0) {
+        await this.discoverVpnPresence();
+      }
+
+      // Setup VPN client count sensor
+      if (this.config.vpn.enabled && this.config.vpn.vpnClientCount) {
+        this.setupVpnClientCountSensor();
+      }
+
       // Clean up orphaned accessories
       this.cleanupOrphanedAccessories();
 
@@ -228,6 +243,10 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
           );
         } else if (accessory.UUID.includes('wlan-')) {
           this.wlanSwitches = this.wlanSwitches.filter(
+            (a) => a.getAccessory().UUID !== accessory.UUID,
+          );
+        } else if (accessory.UUID.includes('vpn-presence-')) {
+          this.vpnPresenceSensors = this.vpnPresenceSensors.filter(
             (a) => a.getAccessory().UUID !== accessory.UUID,
           );
         }
@@ -458,6 +477,64 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
   }
 
   /**
+   * Discover VPN presence sensors
+   */
+  private async discoverVpnPresence(): Promise<void> {
+    this.log.info(`Setting up ${this.config.vpn.users.length} VPN presence sensor(s)`);
+
+    for (const vpnUser of this.config.vpn.users) {
+      // Sanitize VPN user name for UUID
+      const sanitizedUser = vpnUser.user.replace(/[^a-zA-Z0-9]/g, '-').toLowerCase();
+      const uuid = this.homebridgeApi.hap.uuid.generate(`vpn-presence-${sanitizedUser}`);
+      this.discoveredUUIDs.add(uuid);
+      const existingAccessory = this.accessories.find((a) => a.UUID === uuid);
+
+      if (existingAccessory) {
+        this.log.info('Restoring VPN presence sensor from cache:', vpnUser.name);
+        const sensor = new VpnPresenceSensorAccessory(
+          this,
+          existingAccessory,
+          vpnUser.user,
+          vpnUser.name,
+          this.config.presence.awayDelay,
+        );
+        this.vpnPresenceSensors.push(sensor);
+      } else {
+        this.log.info('Adding new VPN presence sensor:', vpnUser.name);
+        const accessory = new this.homebridgeApi.platformAccessory(vpnUser.name, uuid);
+        const sensor = new VpnPresenceSensorAccessory(
+          this,
+          accessory,
+          vpnUser.user,
+          vpnUser.name,
+          this.config.presence.awayDelay,
+        );
+        this.vpnPresenceSensors.push(sensor);
+        this.homebridgeApi.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
+      }
+    }
+  }
+
+  /**
+   * Setup VPN client count sensor
+   */
+  private setupVpnClientCountSensor(): void {
+    const uuid = this.homebridgeApi.hap.uuid.generate('vpn-client-count');
+    this.discoveredUUIDs.add(uuid);
+    const existingAccessory = this.accessories.find((a) => a.UUID === uuid);
+
+    if (existingAccessory) {
+      this.log.info('Restoring VPN client count sensor from cache');
+      this.vpnClientCountAccessory = new VpnClientCountAccessory(this, existingAccessory);
+    } else {
+      this.log.info('Adding VPN client count sensor');
+      const accessory = new this.homebridgeApi.platformAccessory('VPN Clients', uuid);
+      this.vpnClientCountAccessory = new VpnClientCountAccessory(this, accessory);
+      this.homebridgeApi.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
+    }
+  }
+
+  /**
    * Start polling for updates
    */
   private startPolling(): void {
@@ -597,6 +674,26 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
 
           // Unregister from Homebridge
           this.homebridgeApi.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, accessoriesToUnregister);
+        }
+      }
+
+      // Poll VPN presence
+      if (this.vpnPresenceSensors.length > 0 || this.vpnClientCountAccessory) {
+        const vpnClients = await this.api.getVpnClients();
+        const connectedVpnUsers = new Set(
+          vpnClients.filter((c) => c.up).map((c) => c.user.toLowerCase()),
+        );
+
+        // Update VPN presence sensors
+        for (const sensor of this.vpnPresenceSensors) {
+          const connected = connectedVpnUsers.has(sensor.getVpnUser().toLowerCase());
+          sensor.updatePresence(connected);
+        }
+
+        // Update VPN client count
+        if (this.vpnClientCountAccessory) {
+          const connectedCount = vpnClients.filter((c) => c.up).length;
+          this.vpnClientCountAccessory.updateCount(connectedCount);
         }
       }
     } catch (error) {

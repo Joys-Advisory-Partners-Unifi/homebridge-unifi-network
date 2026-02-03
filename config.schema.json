@@ -197,6 +197,51 @@
           }
         }
       },
+      "vpn": {
+        "title": "VPN Clients",
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "title": "Enable VPN Features",
+            "type": "boolean",
+            "default": false,
+            "description": "Enable VPN client monitoring and presence detection"
+          },
+          "presenceDetection": {
+            "title": "VPN Presence Detection",
+            "type": "boolean",
+            "default": true,
+            "description": "Track VPN users for presence detection (requires users list)"
+          },
+          "vpnClientCount": {
+            "title": "VPN Client Count Sensor",
+            "type": "boolean",
+            "default": false,
+            "description": "Create a sensor showing connected VPN client count"
+          },
+          "users": {
+            "title": "Tracked VPN Users",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "user": {
+                  "title": "VPN User Name",
+                  "type": "string",
+                  "placeholder": "Rogers MacBook Air M4",
+                  "description": "The user name as shown in UniFi VPN clients"
+                },
+                "name": {
+                  "title": "Display Name",
+                  "type": "string",
+                  "placeholder": "Roger (VPN)"
+                }
+              }
+            },
+            "description": "VPN users to track for presence detection"
+          }
+        }
+      },
       "debug": {
         "title": "Enable Debug Logging",
         "type": "boolean",

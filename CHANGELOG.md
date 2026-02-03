@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Stale client filtering by last_seen timestamp
 - VPN client support via `/stat/remoteuservpn` endpoint (WireGuard, L2TP, etc.)
 - VPN client types and adapter methods for presence detection and status monitoring
+- VPN presence sensors for tracking VPN users (identified by user name)
+- VPN client count sensor showing connected VPN clients
 - Apache 2.0 LICENSE file
 
 ### Changed
