@@ -116,4 +116,11 @@ export class PresenceSensorAccessory {
   getMac(): string {
     return this.mac;
   }
+
+  /**
+   * Get the platform accessory
+   */
+  getAccessory(): PlatformAccessory {
+    return this.accessory;
+  }
 }

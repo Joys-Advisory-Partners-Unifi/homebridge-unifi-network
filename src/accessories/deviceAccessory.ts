@@ -171,4 +171,11 @@ export class DeviceAccessory {
   getMac(): string {
     return this.device.mac;
   }
+
+  /**
+   * Get the platform accessory
+   */
+  getAccessory(): PlatformAccessory {
+    return this.accessory;
+  }
 }

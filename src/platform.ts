@@ -206,6 +206,31 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
       this.log.info(`Removing ${orphaned.length} orphaned accessory(s)`);
       for (const accessory of orphaned) {
         this.log.info('Removing orphaned accessory:', accessory.displayName);
+
+        // Remove from the accessories cache array
+        const index = this.accessories.indexOf(accessory);
+        if (index > -1) {
+          this.accessories.splice(index, 1);
+        }
+
+        // Remove from handler arrays based on UUID prefix
+        if (accessory.UUID.includes('client-block-')) {
+          this.clientBlockAccessories = this.clientBlockAccessories.filter(
+            (a) => a.getAccessory().UUID !== accessory.UUID,
+          );
+        } else if (accessory.UUID.includes('presence-')) {
+          this.presenceSensors = this.presenceSensors.filter(
+            (a) => a.getAccessory().UUID !== accessory.UUID,
+          );
+        } else if (accessory.UUID.includes('device-')) {
+          this.deviceAccessories = this.deviceAccessories.filter(
+            (a) => a.getAccessory().UUID !== accessory.UUID,
+          );
+        } else if (accessory.UUID.includes('wlan-')) {
+          this.wlanSwitches = this.wlanSwitches.filter(
+            (a) => a.getAccessory().UUID !== accessory.UUID,
+          );
+        }
       }
       this.homebridgeApi.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, orphaned);
     }
@@ -542,6 +567,36 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
             this.clientBlockAccessories.push(clientAccessory);
             this.homebridgeApi.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
           }
+        }
+
+        // Remove stale client block accessories that are no longer in the merged client list
+        const staleAccessories = this.clientBlockAccessories.filter(
+          (a) => !clientMap.has(a.getMac().toLowerCase()),
+        );
+
+        if (staleAccessories.length > 0) {
+          this.log.info(`Removing ${staleAccessories.length} stale client block accessory(s)`);
+          const accessoriesToUnregister: PlatformAccessory[] = [];
+
+          for (const staleAccessory of staleAccessories) {
+            this.log.info('Removing stale client:', staleAccessory.getMac());
+            const platformAccessory = staleAccessory.getAccessory();
+            accessoriesToUnregister.push(platformAccessory);
+
+            // Remove from accessories cache array
+            const cacheIndex = this.accessories.indexOf(platformAccessory);
+            if (cacheIndex > -1) {
+              this.accessories.splice(cacheIndex, 1);
+            }
+          }
+
+          // Remove from clientBlockAccessories array
+          this.clientBlockAccessories = this.clientBlockAccessories.filter(
+            (a) => clientMap.has(a.getMac().toLowerCase()),
+          );
+
+          // Unregister from Homebridge
+          this.homebridgeApi.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, accessoriesToUnregister);
         }
       }
     } catch (error) {

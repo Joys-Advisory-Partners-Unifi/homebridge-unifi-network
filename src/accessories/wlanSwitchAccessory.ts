@@ -98,4 +98,11 @@ export class WlanSwitchAccessory {
   getWlanId(): string {
     return this.wlanId;
   }
+
+  /**
+   * Get the platform accessory
+   */
+  getAccessory(): PlatformAccessory {
+    return this.accessory;
+  }
 }

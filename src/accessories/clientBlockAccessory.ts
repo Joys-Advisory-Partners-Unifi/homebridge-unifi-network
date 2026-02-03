@@ -118,6 +118,13 @@ export class ClientBlockAccessory {
   }
 
   /**
+   * Get the platform accessory
+   */
+  getAccessory(): PlatformAccessory {
+    return this.accessory;
+  }
+
+  /**
    * Get last seen timestamp
    */
   getLastSeen(): number {
