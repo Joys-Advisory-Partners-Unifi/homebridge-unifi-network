@@ -1,3 +1,18 @@
+/*
+ * Copyright 2026 Roger Joys
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 import { importClass, appendClasspath } from 'java-bridge';
 import { Logger } from 'homebridge';
 import * as path from 'path';
@@ -86,6 +101,7 @@ interface JavaClient {
   getSignalStrengthSync(): number;
   getEssidSync(): string;
   getConnectedDeviceMacSync(): string;
+  getLastSeenSync(): number;
   blockSync(): boolean;
   unblockSync(): boolean;
   kickSync(): boolean;
@@ -98,6 +114,29 @@ interface JavaWirelessNetwork {
   isGuestNetworkSync(): boolean;
   getSecuritySync(): string;
   setEnabledSync(enabled: boolean): void;
+}
+
+interface JavaVpnClient {
+  getIdSync(): string;
+  getUserSync(): string;
+  getDisplayNameSync(): string;
+  getSiteIdSync(): string;
+  getNetworkIdSync(): string;
+  getPeerIdSync(): string;
+  getTunnelIpSync(): string;
+  getRemoteIpSync(): string;
+  getInterfaceSync(): string;
+  getVpnTypeSync(): string;
+  isWireGuardSync(): boolean;
+  isUpSync(): boolean;
+  isConnectedSync(): boolean;
+  getUptimeSync(): number;
+  getLastSeenSync(): number;
+  getAssocTimeSync(): number;
+  getRxBytesSync(): number;
+  getTxBytesSync(): number;
+  getRxRateSync(): number;
+  getTxRateSync(): number;
 }
 
 interface JavaNetwork {
@@ -131,6 +170,11 @@ interface JavaUnifiController {
   getNetworksSync(): JavaList<JavaNetwork>;
   getWirelessNetworksSync(): JavaList<JavaWirelessNetwork>;
   getWirelessNetworkSync(ssid: string): JavaOptional<JavaWirelessNetwork>;
+  getVpnClientsSync(): JavaList<JavaVpnClient>;
+  getConnectedVpnClientsSync(): JavaList<JavaVpnClient>;
+  isVpnUserConnectedSync(userName: string): boolean;
+  getVpnClientSync(userName: string): JavaOptional<JavaVpnClient>;
+  getConnectedVpnClientCountSync(): number;
   getEventsSync(): JavaJsonArray;
   getAlarmsSync(): JavaJsonArray;
   archiveAllAlarmsSync(): boolean;
@@ -178,6 +222,7 @@ export interface Client {
   rssi: number;
   ssid: string;
   apMac: string;
+  lastSeen: number;
   block: () => void;
   unblock: () => void;
   kick: () => void;
@@ -199,6 +244,29 @@ export interface Network {
   vlan: number;
   subnet: string;
   enabled: boolean;
+}
+
+export interface VpnClient {
+  id: string;
+  user: string;
+  displayName: string;
+  siteId: string;
+  networkId: string;
+  peerId: string;
+  tunnelIp: string;
+  remoteIp: string;
+  interface: string;
+  vpnType: string;
+  isWireGuard: boolean;
+  up: boolean;
+  connected: boolean;
+  uptime: number;
+  lastSeen: number;
+  assocTime: number;
+  rxBytes: number;
+  txBytes: number;
+  rxRate: number;
+  txRate: number;
 }
 
 export interface JavaBridgeConfig {
@@ -246,9 +314,9 @@ export class UnifiJavaBridge {
         'slf4j-api-2.0.17.jar',      // Load SLF4J first (logging dependency)
         'slf4j-simple-2.0.17.jar',
         'gson-2.11.0.jar',
-        'JSONUtils-1.0.0.jar',
-        'UnifiUtils-1.0.1.jar',
-        'UniFiHomeKit-1.0.1.jar',
+        'JSONUtils-1.0.1.jar',
+        'UnifiUtils-1.0.2.jar',
+        'UniFiHomeKit-1.0.2.jar',
       ];
 
       // Add all JARs to classpath
@@ -419,6 +487,36 @@ export class UnifiJavaBridge {
   }
 
   // ==========================================
+  // VPN Clients
+  // ==========================================
+
+  getVpnClients(): VpnClient[] {
+    this.ensureInitialized();
+    return this.convertJavaList(this.controller!.getVpnClientsSync(), this.convertVpnClient.bind(this));
+  }
+
+  getConnectedVpnClients(): VpnClient[] {
+    this.ensureInitialized();
+    return this.convertJavaList(this.controller!.getConnectedVpnClientsSync(), this.convertVpnClient.bind(this));
+  }
+
+  isVpnUserConnected(userName: string): boolean {
+    this.ensureInitialized();
+    return this.controller!.isVpnUserConnectedSync(userName);
+  }
+
+  getVpnClient(userName: string): VpnClient | undefined {
+    this.ensureInitialized();
+    const optional = this.controller!.getVpnClientSync(userName);
+    return optional.isPresentSync() ? this.convertVpnClient(optional.getSync()) : undefined;
+  }
+
+  getConnectedVpnClientCount(): number {
+    this.ensureInitialized();
+    return this.controller!.getConnectedVpnClientCountSync();
+  }
+
+  // ==========================================
   // Events & Alarms
   // ==========================================
 
@@ -509,6 +607,7 @@ export class UnifiJavaBridge {
       rssi: javaClient.getSignalStrengthSync(),
       ssid: javaClient.getEssidSync() || '',
       apMac: javaClient.getConnectedDeviceMacSync() || '',
+      lastSeen: Number(javaClient.getLastSeenSync()),
       block: () => javaClient.blockSync(),
       unblock: () => javaClient.unblockSync(),
       kick: () => javaClient.kickSync(),
@@ -534,6 +633,31 @@ export class UnifiJavaBridge {
       vlan: javaNetwork.getVlanSync(),
       subnet: javaNetwork.getSubnetSync(),
       enabled: javaNetwork.isEnabledSync(),
+    };
+  }
+
+  private convertVpnClient(javaVpnClient: JavaVpnClient): VpnClient {
+    return {
+      id: javaVpnClient.getIdSync(),
+      user: javaVpnClient.getUserSync() || '',
+      displayName: javaVpnClient.getDisplayNameSync() || '',
+      siteId: javaVpnClient.getSiteIdSync() || '',
+      networkId: javaVpnClient.getNetworkIdSync() || '',
+      peerId: javaVpnClient.getPeerIdSync() || '',
+      tunnelIp: javaVpnClient.getTunnelIpSync() || '',
+      remoteIp: javaVpnClient.getRemoteIpSync() || '',
+      interface: javaVpnClient.getInterfaceSync() || '',
+      vpnType: javaVpnClient.getVpnTypeSync() || '',
+      isWireGuard: javaVpnClient.isWireGuardSync(),
+      up: javaVpnClient.isUpSync(),
+      connected: javaVpnClient.isConnectedSync(),
+      uptime: Number(javaVpnClient.getUptimeSync()),
+      lastSeen: Number(javaVpnClient.getLastSeenSync()),
+      assocTime: Number(javaVpnClient.getAssocTimeSync()),
+      rxBytes: Number(javaVpnClient.getRxBytesSync()),
+      txBytes: Number(javaVpnClient.getTxBytesSync()),
+      rxRate: Number(javaVpnClient.getRxRateSync()),
+      txRate: Number(javaVpnClient.getTxRateSync()),
     };
   }
 }

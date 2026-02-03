@@ -213,8 +213,20 @@ npm run watch
 
 ## License
 
-MIT
+This project is licensed under the Apache License 2.0 - see the [LICENSE](LICENSE) file for details.
 
 ## Contributing
 
-Contributions are welcome! Please open an issue or pull request.
+Contributions are welcome! Please follow these guidelines:
+
+1. **Fork the repository** and create your branch from `main`
+2. **Follow the existing code style** and conventions
+3. **Test your changes** thoroughly with your Homebridge setup
+4. **Update documentation** if you're changing functionality
+5. **Submit a pull request** with a clear description of your changes
+
+### Reporting Issues
+
+- Use GitHub Issues to report bugs or request features
+- Include relevant details: Node.js version, Homebridge version, UniFi Controller version
+- Provide configuration (redact sensitive info) and error logs when possible

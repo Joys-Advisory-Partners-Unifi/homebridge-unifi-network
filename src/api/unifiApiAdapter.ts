@@ -1,10 +1,26 @@
+/*
+ * Copyright 2026 Roger Joys
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 import { Logger } from 'homebridge';
-import { UnifiJavaBridge, Client, Device, WirelessNetwork, SiteHealth, JavaBridgeConfig } from './javaBridge';
+import { UnifiJavaBridge, Client, Device, WirelessNetwork, SiteHealth, JavaBridgeConfig, VpnClient } from './javaBridge';
 import {
   UnifiClient,
   UnifiDevice,
   UnifiSiteHealth,
   UnifiWlan,
+  UnifiVpnClient,
   DeviceState,
 } from './unifiTypes';
 
@@ -19,6 +35,7 @@ export class UnifiApiAdapter {
   // Store Java objects for control operations (e.g., setWlanEnabled needs the Java object's method)
   private wlanObjects: Map<string, WirelessNetwork> = new Map();
   private deviceObjects: Map<string, Device> = new Map();
+  private clientObjects: Map<string, Client> = new Map();
 
   constructor(config: JavaBridgeConfig, log: Logger) {
     this.bridge = new UnifiJavaBridge(config, log);
@@ -53,6 +70,65 @@ export class UnifiApiAdapter {
   async getActiveClients(): Promise<UnifiClient[]> {
     this.log.debug('Fetching active clients via Java bridge');
     const clients = this.bridge.getActiveClients();
+
+    // Update client cache
+    for (const client of clients) {
+      this.clientObjects.set(client.mac.toLowerCase(), client);
+    }
+
+    return clients.map((client) => this.convertClient(client));
+  }
+
+  async getAllClients(): Promise<UnifiClient[]> {
+    this.log.debug('Fetching all clients via Java bridge');
+    const clients = this.bridge.getAllClients();
+
+    // Clear and rebuild client cache
+    this.clientObjects.clear();
+    for (const client of clients) {
+      this.clientObjects.set(client.mac.toLowerCase(), client);
+    }
+
+    return clients.map((client) => this.convertClient(client));
+  }
+
+  async blockClient(mac: string): Promise<void> {
+    const client = this.clientObjects.get(mac.toLowerCase());
+    if (client) {
+      this.log.debug(`Calling block() on client: ${mac}`);
+      client.block();
+    } else {
+      this.log.error(`Client not found in cache: ${mac}`);
+    }
+  }
+
+  async unblockClient(mac: string): Promise<void> {
+    const client = this.clientObjects.get(mac.toLowerCase());
+    if (client) {
+      this.log.debug(`Calling unblock() on client: ${mac}`);
+      client.unblock();
+    } else {
+      this.log.error(`Client not found in cache: ${mac}`);
+    }
+  }
+
+  async setClientBlocked(mac: string, blocked: boolean): Promise<void> {
+    if (blocked) {
+      await this.blockClient(mac);
+    } else {
+      await this.unblockClient(mac);
+    }
+  }
+
+  async getBlockedClients(): Promise<UnifiClient[]> {
+    this.log.debug('Fetching blocked clients via Java bridge');
+    const clients = this.bridge.getBlockedClients();
+
+    // Update client cache
+    for (const client of clients) {
+      this.clientObjects.set(client.mac.toLowerCase(), client);
+    }
+
     return clients.map((client) => this.convertClient(client));
   }
 
@@ -141,6 +217,30 @@ export class UnifiApiAdapter {
   }
 
   // ==========================================
+  // VPN Clients
+  // ==========================================
+
+  async getVpnClients(): Promise<UnifiVpnClient[]> {
+    this.log.debug('Fetching VPN clients via Java bridge');
+    const clients = this.bridge.getVpnClients();
+    return clients.map((client) => this.convertVpnClient(client));
+  }
+
+  async getConnectedVpnClients(): Promise<UnifiVpnClient[]> {
+    this.log.debug('Fetching connected VPN clients via Java bridge');
+    const clients = this.bridge.getConnectedVpnClients();
+    return clients.map((client) => this.convertVpnClient(client));
+  }
+
+  async isVpnUserConnected(userName: string): Promise<boolean> {
+    return this.bridge.isVpnUserConnected(userName);
+  }
+
+  async getConnectedVpnClientCount(): Promise<number> {
+    return this.bridge.getConnectedVpnClientCount();
+  }
+
+  // ==========================================
   // Type Converters
   // ==========================================
 
@@ -190,6 +290,7 @@ export class UnifiApiAdapter {
       ap_mac: client.apMac || undefined,
       rssi: client.rssi,
       signal: client.signal,
+      last_seen: client.lastSeen,
     };
   }
 
@@ -232,6 +333,24 @@ export class UnifiApiAdapter {
       security: wlan.securityMode,
       is_guest: wlan.guestNetwork,
       hide_ssid: false, // Java bridge doesn't expose this
+    };
+  }
+
+  private convertVpnClient(client: VpnClient): UnifiVpnClient {
+    return {
+      id: client.id,
+      user: client.user,
+      tunnelIp: client.tunnelIp,
+      remoteIp: client.remoteIp,
+      vpnType: client.vpnType,
+      interface: client.interface,
+      up: client.up,
+      uptime: client.uptime,
+      lastSeen: client.lastSeen,
+      rxBytes: client.rxBytes,
+      txBytes: client.txBytes,
+      rxRate: client.rxRate,
+      txRate: client.txRate,
     };
   }
 }

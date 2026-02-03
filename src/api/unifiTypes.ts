@@ -1,3 +1,19 @@
+/*
+ * Copyright 2026 Roger Joys
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 /**
  * UniFi API type definitions
  */
@@ -107,6 +123,22 @@ export interface UnifiNetwork {
   dhcpd_leasetime?: number;
   domain_name?: string;
   enabled: boolean;
+}
+
+export interface UnifiVpnClient {
+  id: string;
+  user: string;
+  tunnelIp: string;
+  remoteIp: string;
+  vpnType: string;
+  interface: string;
+  up: boolean;
+  uptime: number;
+  lastSeen: number;
+  rxBytes: number;
+  txBytes: number;
+  rxRate: number;
+  txRate: number;
 }
 
 export interface UnifiApiResponse<T> {
