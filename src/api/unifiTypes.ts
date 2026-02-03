@@ -125,6 +125,22 @@ export interface UnifiNetwork {
   enabled: boolean;
 }
 
+export interface UnifiVpnClient {
+  id: string;
+  user: string;
+  tunnelIp: string;
+  remoteIp: string;
+  vpnType: string;
+  interface: string;
+  up: boolean;
+  uptime: number;
+  lastSeen: number;
+  rxBytes: number;
+  txBytes: number;
+  rxRate: number;
+  txRate: number;
+}
+
 export interface UnifiApiResponse<T> {
   meta: {
     rc: string;

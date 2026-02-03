@@ -14,12 +14,13 @@
  * limitations under the License.
  */
 import { Logger } from 'homebridge';
-import { UnifiJavaBridge, Client, Device, WirelessNetwork, SiteHealth, JavaBridgeConfig } from './javaBridge';
+import { UnifiJavaBridge, Client, Device, WirelessNetwork, SiteHealth, JavaBridgeConfig, VpnClient } from './javaBridge';
 import {
   UnifiClient,
   UnifiDevice,
   UnifiSiteHealth,
   UnifiWlan,
+  UnifiVpnClient,
   DeviceState,
 } from './unifiTypes';
 
@@ -216,6 +217,30 @@ export class UnifiApiAdapter {
   }
 
   // ==========================================
+  // VPN Clients
+  // ==========================================
+
+  async getVpnClients(): Promise<UnifiVpnClient[]> {
+    this.log.debug('Fetching VPN clients via Java bridge');
+    const clients = this.bridge.getVpnClients();
+    return clients.map((client) => this.convertVpnClient(client));
+  }
+
+  async getConnectedVpnClients(): Promise<UnifiVpnClient[]> {
+    this.log.debug('Fetching connected VPN clients via Java bridge');
+    const clients = this.bridge.getConnectedVpnClients();
+    return clients.map((client) => this.convertVpnClient(client));
+  }
+
+  async isVpnUserConnected(userName: string): Promise<boolean> {
+    return this.bridge.isVpnUserConnected(userName);
+  }
+
+  async getConnectedVpnClientCount(): Promise<number> {
+    return this.bridge.getConnectedVpnClientCount();
+  }
+
+  // ==========================================
   // Type Converters
   // ==========================================
 
@@ -308,6 +333,24 @@ export class UnifiApiAdapter {
       security: wlan.securityMode,
       is_guest: wlan.guestNetwork,
       hide_ssid: false, // Java bridge doesn't expose this
+    };
+  }
+
+  private convertVpnClient(client: VpnClient): UnifiVpnClient {
+    return {
+      id: client.id,
+      user: client.user,
+      tunnelIp: client.tunnelIp,
+      remoteIp: client.remoteIp,
+      vpnType: client.vpnType,
+      interface: client.interface,
+      up: client.up,
+      uptime: client.uptime,
+      lastSeen: client.lastSeen,
+      rxBytes: client.rxBytes,
+      txBytes: client.txBytes,
+      rxRate: client.rxRate,
+      txRate: client.txRate,
     };
   }
 }

@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Client blocking feature with dynamic client switches (Block: prefix)
 - Stale client filtering by last_seen timestamp
+- VPN client support via `/stat/remoteuservpn` endpoint (WireGuard, L2TP, etc.)
+- VPN client types and adapter methods for presence detection and status monitoring
 - Apache 2.0 LICENSE file
 
 ### Changed
