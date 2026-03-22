@@ -466,6 +466,36 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
         this.homebridgeApi.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
       }
     }
+
+    // At startup, clean up cached client block accessories that are no longer known to
+    // the controller. We identify them by their "Block: " display name prefix.
+    // Guard: only run cleanup if the API returned enough clients to be trustworthy,
+    // protecting against empty responses during controller restarts or firmware upgrades.
+    const MIN_CLIENTS_FOR_CLEANUP = 3;
+    if (clientMap.size >= MIN_CLIENTS_FOR_CLEANUP) {
+      const currentClientUUIDs = new Set(this.clientBlockAccessories.map((ca) => ca.getAccessory().UUID));
+      const staleAccessories = this.accessories.filter(
+        (a) => a.displayName.startsWith('Block: ') && !currentClientUUIDs.has(a.UUID),
+      );
+
+      if (staleAccessories.length > 0) {
+        this.log.info(`Removing ${staleAccessories.length} stale client block accessory(s) from startup cleanup`);
+        for (const stale of staleAccessories) {
+          this.log.info('Removing stale client:', stale.displayName);
+          const idx = this.accessories.indexOf(stale);
+          if (idx > -1) {
+            this.accessories.splice(idx, 1);
+          }
+        }
+        this.homebridgeApi.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, staleAccessories);
+      }
+    } else {
+      this.log.warn(
+        `Skipping stale client cleanup — API only returned ${clientMap.size} client(s), ` +
+        `which is below the minimum threshold of ${MIN_CLIENTS_FOR_CLEANUP}. ` +
+        'This may indicate a controller connectivity issue.',
+      );
+    }
   }
 
   /**
@@ -691,35 +721,6 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
           }
         }
 
-        // Remove stale client block accessories that are no longer in the merged client list
-        const staleAccessories = this.clientBlockAccessories.filter(
-          (a) => !clientMap.has(a.getMac().toLowerCase()),
-        );
-
-        if (staleAccessories.length > 0) {
-          this.log.info(`Removing ${staleAccessories.length} stale client block accessory(s)`);
-          const accessoriesToUnregister: PlatformAccessory[] = [];
-
-          for (const staleAccessory of staleAccessories) {
-            this.log.info('Removing stale client:', staleAccessory.getMac());
-            const platformAccessory = staleAccessory.getAccessory();
-            accessoriesToUnregister.push(platformAccessory);
-
-            // Remove from accessories cache array
-            const cacheIndex = this.accessories.indexOf(platformAccessory);
-            if (cacheIndex > -1) {
-              this.accessories.splice(cacheIndex, 1);
-            }
-          }
-
-          // Remove from clientBlockAccessories array
-          this.clientBlockAccessories = this.clientBlockAccessories.filter(
-            (a) => clientMap.has(a.getMac().toLowerCase()),
-          );
-
-          // Unregister from Homebridge
-          this.homebridgeApi.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, accessoriesToUnregister);
-        }
       }
 
       // Poll VPN presence and VPN clients
@@ -769,35 +770,6 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
             }
           }
 
-          // Remove stale VPN client accessories that are no longer in the VPN client list
-          const staleVpnAccessories = this.vpnClientAccessories.filter(
-            (a) => !vpnClientMap.has(a.getVpnUser().toLowerCase()),
-          );
-
-          if (staleVpnAccessories.length > 0) {
-            this.log.info(`Removing ${staleVpnAccessories.length} stale VPN client accessory(s)`);
-            const accessoriesToUnregister: PlatformAccessory[] = [];
-
-            for (const staleAccessory of staleVpnAccessories) {
-              this.log.info('Removing stale VPN client:', staleAccessory.getVpnUser());
-              const platformAccessory = staleAccessory.getAccessory();
-              accessoriesToUnregister.push(platformAccessory);
-
-              // Remove from accessories cache array
-              const cacheIndex = this.accessories.indexOf(platformAccessory);
-              if (cacheIndex > -1) {
-                this.accessories.splice(cacheIndex, 1);
-              }
-            }
-
-            // Remove from vpnClientAccessories array
-            this.vpnClientAccessories = this.vpnClientAccessories.filter(
-              (a) => vpnClientMap.has(a.getVpnUser().toLowerCase()),
-            );
-
-            // Unregister from Homebridge
-            this.homebridgeApi.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, accessoriesToUnregister);
-          }
         }
       }
     } catch (error) {
