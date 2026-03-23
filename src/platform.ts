@@ -224,6 +224,20 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
   private cleanupOrphanedAccessories(): void {
     const orphaned = this.accessories.filter((a) => !this.discoveredUUIDs.has(a.UUID));
 
+    if (orphaned.length === 0) return;
+
+    // Guard: if more than half the cached accessories would be removed, the API likely
+    // returned incomplete data (controller still starting up after VM restart/firmware upgrade).
+    // Skip cleanup to avoid wiping all devices and causing new AIDs on next poll.
+    if (orphaned.length > this.accessories.length / 2) {
+      this.log.warn(
+        `Skipping orphaned accessory cleanup — ${orphaned.length} of ${this.accessories.length} ` +
+          'cached accessories would be removed, suggesting incomplete API data. ' +
+          'Will retry on next poll cycle.',
+      );
+      return;
+    }
+
     if (orphaned.length > 0) {
       this.log.info(`Removing ${orphaned.length} orphaned accessory(s)`);
       for (const accessory of orphaned) {

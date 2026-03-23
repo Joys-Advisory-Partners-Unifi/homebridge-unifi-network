@@ -13,7 +13,7 @@ scp -r dist/* "$REMOTE:/tmp/hb-dist/"
 
 echo "Installing on $REMOTE..."
 ssh "$REMOTE" "
-  cp -r /tmp/hb-dist/* $REMOTE_PLUGIN_DIR/dist/ &&
+  sudo cp -r /tmp/hb-dist/* $REMOTE_PLUGIN_DIR/dist/ &&
   rm -rf /tmp/hb-dist
 "
 
