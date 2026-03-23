@@ -660,8 +660,9 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
       }
 
       // Poll devices
-      if (this.config.devices.accessPoints || this.config.devices.switches || this.config.devices.gateways) {
+      if (this.config.devices.enabled && (this.config.devices.accessPoints || this.config.devices.switches || this.config.devices.gateways)) {
         const devices = await this.api.getDevices();
+        this.log.debug(`Poll: got ${devices.length} device(s) from API`);
         const deviceMap = new Map(devices.map((d) => [d.mac.toLowerCase(), d]));
 
         // Update existing accessories
