@@ -660,14 +660,38 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
       }
 
       // Poll devices
-      if (this.deviceAccessories.length > 0) {
+      if (this.config.devices.accessPoints || this.config.devices.switches || this.config.devices.gateways) {
         const devices = await this.api.getDevices();
         const deviceMap = new Map(devices.map((d) => [d.mac.toLowerCase(), d]));
 
+        // Update existing accessories
         for (const accessory of this.deviceAccessories) {
           const device = deviceMap.get(accessory.getMac().toLowerCase());
           if (device) {
             accessory.updateState(device);
+          }
+        }
+
+        // Add devices that were missed during startup (e.g. controller slow to respond)
+        for (const [, device] of deviceMap) {
+          const isAP = device.type.startsWith(DeviceType.AccessPoint);
+          const isSwitch = device.type.startsWith(DeviceType.Switch);
+          const isGateway = device.type.startsWith(DeviceType.Gateway) || device.type.startsWith(DeviceType.UDM);
+          const shouldAdd =
+            (isAP && this.config.devices.accessPoints) ||
+            (isSwitch && this.config.devices.switches) ||
+            (isGateway && this.config.devices.gateways);
+          if (!shouldAdd) continue;
+
+          const existing = this.deviceAccessories.find((a) => a.getMac().toLowerCase() === device.mac.toLowerCase());
+          if (!existing) {
+            const displayName = device.name || device.model;
+            const uuid = this.homebridgeApi.hap.uuid.generate(`device-${device.mac}`);
+            this.log.info('Adding new device (late discovery):', displayName);
+            const accessory = new this.homebridgeApi.platformAccessory(displayName, uuid);
+            const deviceAccessory = new DeviceAccessory(this, accessory, device, this.config.devices.locateSwitch, this.config.devices.restartSwitch);
+            this.deviceAccessories.push(deviceAccessory);
+            this.homebridgeApi.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
           }
         }
       }
@@ -685,14 +709,30 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
       }
 
       // Poll WLANs
-      if (this.wlanSwitches.length > 0) {
+      if (this.config.wlan.enabled) {
         const wlans = await this.api.getWlans();
         const wlanMap = new Map(wlans.map((w) => [w._id, w]));
 
+        // Update existing accessories
         for (const wlanSwitch of this.wlanSwitches) {
           const wlan = wlanMap.get(wlanSwitch.getWlanId());
           if (wlan) {
             wlanSwitch.updateState(wlan);
+          }
+        }
+
+        // Add WLANs that were missed during startup (e.g. controller slow to respond)
+        for (const [, wlan] of wlanMap) {
+          if (this.config.wlan.networks.length > 0 && !this.config.wlan.networks.includes(wlan.name)) continue;
+
+          const existing = this.wlanSwitches.find((w) => w.getWlanId() === wlan._id);
+          if (!existing) {
+            const uuid = this.homebridgeApi.hap.uuid.generate(`wlan-${wlan._id}`);
+            this.log.info('Adding WLAN switch (late discovery):', wlan.name);
+            const accessory = new this.homebridgeApi.platformAccessory(wlan.name, uuid);
+            const wlanSwitch = new WlanSwitchAccessory(this, accessory, wlan);
+            this.wlanSwitches.push(wlanSwitch);
+            this.homebridgeApi.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
           }
         }
       }
