@@ -224,6 +224,20 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
   private cleanupOrphanedAccessories(): void {
     const orphaned = this.accessories.filter((a) => !this.discoveredUUIDs.has(a.UUID));
 
+    if (orphaned.length === 0) return;
+
+    // Guard: if more than half the cached accessories would be removed, the API likely
+    // returned incomplete data (controller still starting up after VM restart/firmware upgrade).
+    // Skip cleanup to avoid wiping all devices and causing new AIDs on next poll.
+    if (orphaned.length > this.accessories.length / 2) {
+      this.log.warn(
+        `Skipping orphaned accessory cleanup — ${orphaned.length} of ${this.accessories.length} ` +
+          'cached accessories would be removed, suggesting incomplete API data. ' +
+          'Will retry on next poll cycle.',
+      );
+      return;
+    }
+
     if (orphaned.length > 0) {
       this.log.info(`Removing ${orphaned.length} orphaned accessory(s)`);
       for (const accessory of orphaned) {
@@ -466,6 +480,36 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
         this.homebridgeApi.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
       }
     }
+
+    // At startup, clean up cached client block accessories that are no longer known to
+    // the controller. We identify them by their "Block: " display name prefix.
+    // Guard: only run cleanup if the API returned enough clients to be trustworthy,
+    // protecting against empty responses during controller restarts or firmware upgrades.
+    const MIN_CLIENTS_FOR_CLEANUP = 3;
+    if (clientMap.size >= MIN_CLIENTS_FOR_CLEANUP) {
+      const currentClientUUIDs = new Set(this.clientBlockAccessories.map((ca) => ca.getAccessory().UUID));
+      const staleAccessories = this.accessories.filter(
+        (a) => a.displayName.startsWith('Block: ') && !currentClientUUIDs.has(a.UUID),
+      );
+
+      if (staleAccessories.length > 0) {
+        this.log.info(`Removing ${staleAccessories.length} stale client block accessory(s) from startup cleanup`);
+        for (const stale of staleAccessories) {
+          this.log.info('Removing stale client:', stale.displayName);
+          const idx = this.accessories.indexOf(stale);
+          if (idx > -1) {
+            this.accessories.splice(idx, 1);
+          }
+        }
+        this.homebridgeApi.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, staleAccessories);
+      }
+    } else {
+      this.log.warn(
+        `Skipping stale client cleanup — API only returned ${clientMap.size} client(s), ` +
+        `which is below the minimum threshold of ${MIN_CLIENTS_FOR_CLEANUP}. ` +
+        'This may indicate a controller connectivity issue.',
+      );
+    }
   }
 
   /**
@@ -616,14 +660,39 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
       }
 
       // Poll devices
-      if (this.deviceAccessories.length > 0) {
+      if (this.config.devices.enabled && (this.config.devices.accessPoints || this.config.devices.switches || this.config.devices.gateways)) {
         const devices = await this.api.getDevices();
+        this.log.debug(`Poll: got ${devices.length} device(s) from API`);
         const deviceMap = new Map(devices.map((d) => [d.mac.toLowerCase(), d]));
 
+        // Update existing accessories
         for (const accessory of this.deviceAccessories) {
           const device = deviceMap.get(accessory.getMac().toLowerCase());
           if (device) {
             accessory.updateState(device);
+          }
+        }
+
+        // Add devices that were missed during startup (e.g. controller slow to respond)
+        for (const [, device] of deviceMap) {
+          const isAP = device.type.startsWith(DeviceType.AccessPoint);
+          const isSwitch = device.type.startsWith(DeviceType.Switch);
+          const isGateway = device.type.startsWith(DeviceType.Gateway) || device.type.startsWith(DeviceType.UDM);
+          const shouldAdd =
+            (isAP && this.config.devices.accessPoints) ||
+            (isSwitch && this.config.devices.switches) ||
+            (isGateway && this.config.devices.gateways);
+          if (!shouldAdd) continue;
+
+          const existing = this.deviceAccessories.find((a) => a.getMac().toLowerCase() === device.mac.toLowerCase());
+          if (!existing) {
+            const displayName = device.name || device.model;
+            const uuid = this.homebridgeApi.hap.uuid.generate(`device-${device.mac}`);
+            this.log.info('Adding new device (late discovery):', displayName);
+            const accessory = new this.homebridgeApi.platformAccessory(displayName, uuid);
+            const deviceAccessory = new DeviceAccessory(this, accessory, device, this.config.devices.locateSwitch, this.config.devices.restartSwitch);
+            this.deviceAccessories.push(deviceAccessory);
+            this.homebridgeApi.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
           }
         }
       }
@@ -641,14 +710,30 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
       }
 
       // Poll WLANs
-      if (this.wlanSwitches.length > 0) {
+      if (this.config.wlan.enabled) {
         const wlans = await this.api.getWlans();
         const wlanMap = new Map(wlans.map((w) => [w._id, w]));
 
+        // Update existing accessories
         for (const wlanSwitch of this.wlanSwitches) {
           const wlan = wlanMap.get(wlanSwitch.getWlanId());
           if (wlan) {
             wlanSwitch.updateState(wlan);
+          }
+        }
+
+        // Add WLANs that were missed during startup (e.g. controller slow to respond)
+        for (const [, wlan] of wlanMap) {
+          if (this.config.wlan.networks.length > 0 && !this.config.wlan.networks.includes(wlan.name)) continue;
+
+          const existing = this.wlanSwitches.find((w) => w.getWlanId() === wlan._id);
+          if (!existing) {
+            const uuid = this.homebridgeApi.hap.uuid.generate(`wlan-${wlan._id}`);
+            this.log.info('Adding WLAN switch (late discovery):', wlan.name);
+            const accessory = new this.homebridgeApi.platformAccessory(wlan.name, uuid);
+            const wlanSwitch = new WlanSwitchAccessory(this, accessory, wlan);
+            this.wlanSwitches.push(wlanSwitch);
+            this.homebridgeApi.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
           }
         }
       }
@@ -691,35 +776,6 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
           }
         }
 
-        // Remove stale client block accessories that are no longer in the merged client list
-        const staleAccessories = this.clientBlockAccessories.filter(
-          (a) => !clientMap.has(a.getMac().toLowerCase()),
-        );
-
-        if (staleAccessories.length > 0) {
-          this.log.info(`Removing ${staleAccessories.length} stale client block accessory(s)`);
-          const accessoriesToUnregister: PlatformAccessory[] = [];
-
-          for (const staleAccessory of staleAccessories) {
-            this.log.info('Removing stale client:', staleAccessory.getMac());
-            const platformAccessory = staleAccessory.getAccessory();
-            accessoriesToUnregister.push(platformAccessory);
-
-            // Remove from accessories cache array
-            const cacheIndex = this.accessories.indexOf(platformAccessory);
-            if (cacheIndex > -1) {
-              this.accessories.splice(cacheIndex, 1);
-            }
-          }
-
-          // Remove from clientBlockAccessories array
-          this.clientBlockAccessories = this.clientBlockAccessories.filter(
-            (a) => clientMap.has(a.getMac().toLowerCase()),
-          );
-
-          // Unregister from Homebridge
-          this.homebridgeApi.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, accessoriesToUnregister);
-        }
       }
 
       // Poll VPN presence and VPN clients
@@ -769,35 +825,6 @@ export class UnifiNetworkPlatform implements DynamicPlatformPlugin {
             }
           }
 
-          // Remove stale VPN client accessories that are no longer in the VPN client list
-          const staleVpnAccessories = this.vpnClientAccessories.filter(
-            (a) => !vpnClientMap.has(a.getVpnUser().toLowerCase()),
-          );
-
-          if (staleVpnAccessories.length > 0) {
-            this.log.info(`Removing ${staleVpnAccessories.length} stale VPN client accessory(s)`);
-            const accessoriesToUnregister: PlatformAccessory[] = [];
-
-            for (const staleAccessory of staleVpnAccessories) {
-              this.log.info('Removing stale VPN client:', staleAccessory.getVpnUser());
-              const platformAccessory = staleAccessory.getAccessory();
-              accessoriesToUnregister.push(platformAccessory);
-
-              // Remove from accessories cache array
-              const cacheIndex = this.accessories.indexOf(platformAccessory);
-              if (cacheIndex > -1) {
-                this.accessories.splice(cacheIndex, 1);
-              }
-            }
-
-            // Remove from vpnClientAccessories array
-            this.vpnClientAccessories = this.vpnClientAccessories.filter(
-              (a) => vpnClientMap.has(a.getVpnUser().toLowerCase()),
-            );
-
-            // Unregister from Homebridge
-            this.homebridgeApi.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, accessoriesToUnregister);
-          }
         }
       }
     } catch (error) {
