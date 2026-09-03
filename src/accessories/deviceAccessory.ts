@@ -63,6 +63,14 @@ export class DeviceAccessory {
     this.statusService.getCharacteristic(this.platform.Characteristic.OccupancyDetected)
       .onGet(this.handleStatusGet.bind(this));
 
+    this.isOnline = device.state === DeviceState.Connected;
+    this.statusService.updateCharacteristic(
+      this.platform.Characteristic.OccupancyDetected,
+      this.isOnline
+        ? this.platform.Characteristic.OccupancyDetected.OCCUPANCY_DETECTED
+        : this.platform.Characteristic.OccupancyDetected.OCCUPANCY_NOT_DETECTED,
+    );
+
     // Locate service - Light Bulb (toggle locate/LED blink)
     if (enableLocate) {
       this.locateService = this.accessory.getService(this.platform.Service.Lightbulb)
@@ -148,7 +156,6 @@ export class DeviceAccessory {
   updateState(device: UnifiDevice): void {
     const wasOnline = this.isOnline;
     this.isOnline = device.state === DeviceState.Connected;
-    this.isLocating = device.locating ?? false;
 
     if (wasOnline !== this.isOnline) {
       this.platform.log.info(`${device.name || device.mac} is now ${this.isOnline ? 'online' : 'offline'}`);
@@ -158,10 +165,6 @@ export class DeviceAccessory {
           ? this.platform.Characteristic.OccupancyDetected.OCCUPANCY_DETECTED
           : this.platform.Characteristic.OccupancyDetected.OCCUPANCY_NOT_DETECTED,
       );
-    }
-
-    if (this.locateService) {
-      this.locateService.updateCharacteristic(this.platform.Characteristic.On, this.isLocating);
     }
   }
 

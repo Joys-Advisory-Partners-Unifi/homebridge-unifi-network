@@ -55,6 +55,7 @@ export class WlanSwitchAccessory {
       .onSet(this.handleSet.bind(this));
 
     this.isEnabled = wlan.enabled ?? false;
+    this.service.updateCharacteristic(this.platform.Characteristic.On, this.isEnabled);
     this.platform.log.info(`WLAN switch initialized for ${wlan.name}`);
   }
 
