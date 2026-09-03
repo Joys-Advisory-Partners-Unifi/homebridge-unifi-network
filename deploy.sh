@@ -2,22 +2,22 @@
 set -e
 
 REMOTE="homebridge"
-REMOTE_PLUGIN_DIR="/var/lib/homebridge/node_modules/homebridge-unifi-network"
+PLUGIN_NAME="homebridge-unifi-network"
 
 echo "Building..."
 npm run build
 
-echo "Deploying dist/ to $REMOTE..."
-ssh "$REMOTE" "mkdir -p /tmp/hb-dist"
-scp -r dist/* "$REMOTE:/tmp/hb-dist/"
+echo "Packaging..."
+TARBALL=$(npm pack | tail -n 1)
+echo "Built $TARBALL"
+
+echo "Copying $TARBALL to $REMOTE..."
+scp "$TARBALL" "$REMOTE:/tmp/$TARBALL"
 
 echo "Installing on $REMOTE..."
-ssh "$REMOTE" "
-  sudo cp -r /tmp/hb-dist/* $REMOTE_PLUGIN_DIR/dist/ &&
-  rm -rf /tmp/hb-dist
-"
+ssh "$REMOTE" "sudo hb-service add \"/tmp/$TARBALL\" && rm -f /tmp/$TARBALL"
 
 echo "Restarting Homebridge..."
 ssh "$REMOTE" "sudo hb-service restart"
 
-echo "Done. Check logs with: ssh homebridge 'sudo hb-service logs'"
+echo "Done. Check logs with: ssh $REMOTE 'sudo hb-service logs'"
