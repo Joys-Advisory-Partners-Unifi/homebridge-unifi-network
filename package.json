@@ -24,14 +24,14 @@
     "occupancy",
     "network"
   ],
-  "author": "Your Name",
+  "author": "Roger Joys",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/yourusername/homebridge-unifi-network.git"
+    "url": "git+https://github.com/Joys-Advisory-Partners-Unifi/homebridge-unifi-network.git"
   },
   "bugs": {
-    "url": "https://github.com/yourusername/homebridge-unifi-network/issues"
+    "url": "https://github.com/Joys-Advisory-Partners-Unifi/homebridge-unifi-network/issues"
   },
   "engines": {
     "node": "^18.17.0 || ^20.9.0 || ^22.0.0 || ^24.0.0",
@@ -51,5 +51,5 @@
     "rimraf": "^5.0.5",
     "typescript": "^5.3.3"
   },
-  "homepage": "https://github.com/yourusername/homebridge-unifi-network#readme"
+  "homepage": "https://github.com/Joys-Advisory-Partners-Unifi/homebridge-unifi-network#readme"
 }
