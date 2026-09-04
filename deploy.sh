@@ -2,7 +2,7 @@
 set -e
 
 REMOTE="homebridge"
-PLUGIN_NAME="homebridge-unifi-network"
+PLUGINS_DIR="/Users/rogerjoys/VMs/smart-home/homebridge/config/plugins"
 
 echo "Building..."
 npm run build
@@ -11,13 +11,12 @@ echo "Packaging..."
 TARBALL=$(npm pack | tail -n 1)
 echo "Built $TARBALL"
 
-echo "Copying $TARBALL to $REMOTE..."
-scp "$TARBALL" "$REMOTE:/tmp/$TARBALL"
+echo "Copying $TARBALL into persistent plugins directory..."
+mkdir -p "$PLUGINS_DIR"
+cp "$TARBALL" "$PLUGINS_DIR/$TARBALL"
+rm "$TARBALL"
 
-echo "Installing on $REMOTE..."
-ssh "$REMOTE" "sudo hb-service add \"/tmp/$TARBALL\" && rm -f /tmp/$TARBALL"
+echo "Restarting the homebridge container (not just the process) to ensure startup.sh re-runs..."
+docker restart "$REMOTE"
 
-echo "Restarting Homebridge..."
-ssh "$REMOTE" "sudo hb-service restart"
-
-echo "Done. Check logs with: ssh $REMOTE 'sudo hb-service logs'"
+echo "Done. Check logs with: docker logs -f $REMOTE"
